@@ -1,0 +1,65 @@
+steps:
+  # Build Docker image
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      [
+        "build",
+        "-t",
+        # VECCHIA RIGA:
+        # "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME",
+        # NUOVA RIGA (aggiunto tag univoco per commit $COMMIT_SHA e tag :latest):
+        "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME:$COMMIT_SHA",
+        "-t",
+        "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME:latest",
+        "--build-arg",
+        "COMMIT_SHA=$COMMIT_SHA",
+        ".",
+      ]
+
+
+  # Push Docker image to Artifact Registry
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      [
+        "push",
+        # VECCHIA RIGA:
+        # "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME",
+        # NUOVA RIGA (esegue il push di tutti i tag: $COMMIT_SHA e :latest):
+        "--all-tags",
+        "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME",
+      ]
+
+
+  # Deploy Docker image to Cloud Run
+  - name: "gcr.io/cloud-builders/gcloud"
+    id: deploy-cloudrun
+    entrypoint: gcloud
+    args:
+      - "run"
+      - "deploy"
+      # VECCHIA RIGA:
+      # - "lab-agent"
+      # NUOVA RIGA (usa il nome dinamico dell'utente passato da Terraform via trigger, es. "agent-mauri"):
+      - "${_CONTAINER_NAME}"
+      - "--image"
+      # VECCHIA RIGA:
+      # - "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME"
+      # NUOVA RIGA (deploya l'immagine con il tag esatto del commit compilato):
+      - "$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO_NAME/$_CONTAINER_NAME:$COMMIT_SHA"
+      - "--region"
+      - "${_REGION}"
+      - "--project"
+      - "${_PROJECT_ID}"
+      # VECCHIA RIGA: assente (non veniva impostata la Service Account per Cloud Run)
+      # NUOVA RIGA (assegna la Service Account creata da Terraform passata dal trigger):
+      - "--service-account"
+      - "${_APP_SERVICE_ACCOUNT}"
+
+
+# VECCHIA RIGA:
+# logsBucket: gs://${PROJECT_ID}-lab-agent-logs/build-logs
+# NUOVA RIGA (usa il bucket di log dedicato creato da Terraform per ciascun utente):
+logsBucket: gs://${_LOGS_BUCKET_NAME}/build-logs
+options:
+  substitutionOption: ALLOW_LOOSE
+  defaultLogsBucketBehavior: REGIONAL_USER_OWNED_BUCKET
